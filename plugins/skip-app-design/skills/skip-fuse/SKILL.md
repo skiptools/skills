@@ -1,6 +1,6 @@
 ---
 name: skip-fuse
-description: Building Skip apps in Fuse mode — Swift compiled natively for Android via the Swift Android SDK (Swift 6.3+), with auto-generated JNI bridging between Swift and Kotlin/Java. Covers when to choose Fuse over Lite, project init with `skip init --native-app`, the `mode: 'native'` + `bridging: true` skip.yml configuration, the `import SkipFuse` requirement for `@Observable` models (a build-time warning, not an error), the internal/public visibility rules for views and properties, the ~60 MB Swift runtime binary cost, debugging via `OSLog.Logger` (breakpoints not yet supported), `ProcessInfo.processInfo.dynamicAndroidContext()` for reaching the Android Context, the Kotlin-inline-class string-interpolation workaround for Android SDK properties, `SKIP_BRIDGE=1` for dynamic library bundling, and the `skip android test` (CLI vs APK mode) test command. Use this skill whenever working on a project whose `skip.yml` contains `mode: 'native'`, or when deciding between Lite and Fuse for a new app.
+description: Building Skip apps in Fuse mode — Swift compiled natively for Android via the Swift Android SDK (Swift 6.3+), with auto-generated JNI bridging between Swift and Kotlin/Java. Covers when to choose Fuse over Lite, project init with `skip init --native-app`, the `mode: 'native'` + `bridging: true` skip.yml configuration, the `import SkipFuse` requirement for `@Observable` models (a build-time warning, not an error), the internal/public visibility rule for view types (state properties may be private since Skip 1.9.27), the ~60 MB Swift runtime binary cost, debugging via `OSLog.Logger` (breakpoints not yet supported), `ProcessInfo.processInfo.dynamicAndroidContext()` for reaching the Android Context, the Kotlin-inline-class string-interpolation workaround for Android SDK properties, `SKIP_BRIDGE=1` for dynamic library bundling, and the `skip android test` (CLI vs APK mode) test command. Use this skill whenever working on a project whose `skip.yml` contains `mode: 'native'`, or when deciding between Lite and Fuse for a new app.
 ---
 
 # Skip Fuse
@@ -89,23 +89,25 @@ The code compiles, the iOS build runs correctly, and the Android build runs with
 
 ## Visibility rules for views
 
-Views and their SwiftUI properties must use **default (internal) or public visibility**. `private` views and `private` `@State` / `@Binding` properties are not visible to the bridge generator and will not render on Android.
+Views, and the view modifiers they apply, must use **default (internal) or public visibility**: the bridge generator names the type from another file, so a `private` view does not render on Android.
+
+Their `@State`, `@Environment`, `@FocusState`, `@GestureState` and `@AppStorage` properties can be `private` since Skip 1.9.27 with SkipFuseUI 1.19.5: the bridge reaches a private one by name at runtime. On earlier releases the build fails with "Private state property … cannot be bridged to Android", so keep them internal there. `@Binding` is not a state property and was never part of this rule: a binding is passed in through the initializer like any other input.
 
 ```swift
-// BAD on Android — bridge generator can't see private members
+// BAD on Android — the bridge generator can't name a private type
 private struct DetailRow: View {
     @State private var expanded = false
     var body: some View { ... }
 }
 
-// GOOD — default internal visibility
+// GOOD — internal type, private state (Skip 1.9.27 or later)
 struct DetailRow: View {
-    @State var expanded = false
+    @State private var expanded = false
     var body: some View { ... }
 }
 ```
 
-This applies in both Fuse and Lite, but it bites harder in Fuse because the bridge generator runs against the public API surface; in Lite the transpiler reaches private members through its own AST traversal.
+Lite has neither rule: the transpiler reaches private members through its own AST traversal.
 
 ## `#if os(Android)` vs. `#if SKIP` in Fuse
 
@@ -360,6 +362,6 @@ You'll see them appear in `Package.resolved` and the SwiftPM build graph but rar
 
 - [skip-project-creation](../skip-project-creation/SKILL.md) — `skip init` flags, project layout decisions, when to use one vs. two modules.
 - [skip-lite-transpilation](../skip-lite-transpilation/SKILL.md) — the parallel skill for Lite mode. Rules from there do **not** apply to Fuse files (no integer overflow concerns, no `Double == Int` issue, etc.), but apply unchanged to any `#if SKIP` block within a Fuse module.
-- [building-skip-ui](../building-skip-ui/SKILL.md) — view code, which is the same in both modes. The visibility rule (no `private` views/properties) is enforced more strictly in Fuse.
+- [building-skip-ui](../building-skip-ui/SKILL.md) — view code, which is the same in both modes. The visibility rule (no `private` view types; state may be private since Skip 1.9.27) applies to Fuse only.
 - [skip-frameworks](../skip-frameworks/SKILL.md) — most frameworks work in both modes. Pay attention to per-framework notes on Fuse compatibility.
 - [skip-testing](../../../skip-testing-deployment/skills/skip-testing/SKILL.md) — `swift test` on the Swift side; `skip android test` for the Fuse-on-Android side.
